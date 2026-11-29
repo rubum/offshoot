@@ -22,9 +22,6 @@
         "48": "icon48.png",
         "128": "icon128.png"
     },
-    "side_panel": {
-        "default_path": "sidepanel.html"
-    },
     "content_scripts": [
         {
             "matches": [
@@ -44,7 +41,19 @@
             "js": [
                 "nav-helper.js"
             ],
-            "all_frames": true
+            "all_frames": true,
+            "run_at": "document_start"
+        },
+        {
+            "matches": [
+                "<all_urls>"
+            ],
+            "js": [
+                "window-open-helper.js"
+            ],
+            "all_frames": true,
+            "world": "MAIN",
+            "run_at": "document_start"
         }
     ],
     "declarative_net_request": {

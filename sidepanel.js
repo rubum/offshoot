@@ -16,9 +16,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     // 2. Listen for real-time messages from background.js
     chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         if (request.action === "openSidePanelTab") {
-            const targetTabId = request.tabId;
-            openTab(request.linkUrl, targetTabId);
-            sendResponse({ status: "opened" });
+            const targetTabId = request.tabId || currentBrowserTabId;
+            if (targetTabId) {
+                openTab(request.linkUrl, targetTabId);
+                sendResponse({ status: "opened" });
+            }
         }
     });
 

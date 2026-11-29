@@ -8,6 +8,22 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     }
 });
 
+window.addEventListener('message', (event) => {
+    if (
+        event.data &&
+        event.data.action === 'overlink-open-tab' &&
+        typeof event.data.url === 'string' &&
+        document.getElementById('overlink-overlay')
+    ) {
+        try {
+            const parsed = new URL(event.data.url);
+            if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+                addOverlayTab(parsed.href);
+            }
+        } catch (e) {}
+    }
+});
+
 function openOverlink(url) {
     let overlay = document.getElementById('overlink-overlay');
     
@@ -196,12 +212,16 @@ function createOverlayIframe(tabObj) {
 
     // Iframe
     const iframe = document.createElement('iframe');
+    iframe.name = 'overlink-overlay-frame';
     iframe.src = tabObj.url;
     // Removed strict sandbox to avoid potential interactions with CSP/framing
     // iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-popups allow-forms');
     
     iframe.onload = () => {
         spinner.style.display = 'none';
+        try {
+            iframe.contentWindow.postMessage({ action: 'overlink-init-overlay-frame' }, '*');
+        } catch (e) {}
         // Attempt to update title
         try {
             if (iframe.contentDocument && iframe.contentDocument.title) {

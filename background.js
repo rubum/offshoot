@@ -81,16 +81,19 @@ function routeClick(info, tab, url, skipSidePanelOpen) {
 
 
 function openInSidePanel(tab, url, skipOpen = false) {
-    // 1. Ensure side panel is open for this specific tab
-    // CRITICAL: This MUST be called synchronously to satisfy the user gesture requirement.
+    // 1. Enable and open side panel exclusively for this specific tab.
+    // CRITICAL: chrome.sidePanel.open() MUST be called synchronously (do not await setOptions)
+    // to satisfy Chrome's user gesture requirement.
     // If triggered from inside the side panel, we skip this since it's already open,
     // and we are likely in an async callback from chrome.tabs.query.
     if (!skipOpen) {
+        chrome.sidePanel.setOptions({
+            tabId: tab.id,
+            path: 'sidepanel.html',
+            enabled: true
+        });
         chrome.sidePanel.open({ tabId: tab.id }).catch((err) => {
-            console.warn("Could not open side panel for specific tabId, trying windowId", err);
-            if (tab.windowId !== -1) {
-                chrome.sidePanel.open({ windowId: tab.windowId }).catch(console.error);
-            }
+            console.error("Could not open side panel for tab:", tab.id, err);
         });
     }
 
