@@ -1,6 +1,6 @@
-<h1 style="display: flex; align-items: center; gap: 12px;">
-  <img src="icon48.png" alt="Offshoot Icon" width="48" height="48" />
-  Offshoot
+<h1>
+  <img src="icon128.png" alt="Offshoot Icon" width="36" height="36" align="absmiddle" />
+  &nbsp;Offshoot
 </h1>
 
 Offshoot is a browser extension for Chrome and Brave that opens links, images, videos, and searches in Chrome's native Side Panel with tab-isolated sessions, keeping you anchored in your current tab.
