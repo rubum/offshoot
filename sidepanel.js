@@ -1,8 +1,29 @@
 let sessions = {}; // Map of browserTabId -> { tabs: [], activeTabId: string }
 let currentBrowserTabId = null;
 let draggedTabId = null;
+const processedRequestIds = new Set();
+let storageDrainChain = Promise.resolve();
 
 document.addEventListener('DOMContentLoaded', async () => {
+    // Listen for real-time messages from in-panel frames (nav-helper.js)
+    chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+        if (request.action === "openSidePanelTab") {
+            const targetTabId = request.tabId || currentBrowserTabId;
+            if (targetTabId && (!request.id || !processedRequestIds.has(request.id))) {
+                if (request.id) processedRequestIds.add(request.id);
+                openTab(request.linkUrl, targetTabId);
+                sendResponse({ status: "opened" });
+            }
+        }
+    });
+
+    // React immediately when background.js persists a pending URL after panel load
+    chrome.storage.onChanged.addListener((changes, areaName) => {
+        if (areaName === 'session' && changes.pendingSidePanelUrls) {
+            refreshFromStorage();
+        }
+    });
+
     // Determine the initially active browser tab in this window
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (tab) {
@@ -10,19 +31,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         ensureSession(currentBrowserTabId);
     }
 
-    // 1. Check for pending URLs in storage
+    // Drain any URLs queued before the side panel finished initializing
     refreshFromStorage();
-
-    // 2. Listen for real-time messages from background.js
-    chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-        if (request.action === "openSidePanelTab") {
-            const targetTabId = request.tabId || currentBrowserTabId;
-            if (targetTabId) {
-                openTab(request.linkUrl, targetTabId);
-                sendResponse({ status: "opened" });
-            }
-        }
-    });
 
     // 3. Listen for tab switches in the browser
     chrome.tabs.onActivated.addListener((activeInfo) => {
@@ -39,14 +49,14 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.getElementById('nav-back-btn').addEventListener('click', () => {
         const activeIframe = getActiveIframe();
         if (activeIframe) {
-            activeIframe.contentWindow.postMessage('overlink-back', '*');
+            activeIframe.contentWindow.postMessage('offshoot-back', '*');
         }
     });
 
     document.getElementById('nav-forward-btn').addEventListener('click', () => {
         const activeIframe = getActiveIframe();
         if (activeIframe) {
-            activeIframe.contentWindow.postMessage('overlink-forward', '*');
+            activeIframe.contentWindow.postMessage('offshoot-forward', '*');
         }
     });
 
@@ -71,7 +81,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         
         const activeIframe = getActiveIframe();
         if (activeIframe) {
-            activeIframe.contentWindow.postMessage({ action: 'overlink-search', query, backwards }, '*');
+            activeIframe.contentWindow.postMessage({ action: 'offshoot-search', query, backwards }, '*');
         }
     };
 
@@ -147,22 +157,38 @@ function switchBrowserTabSession(browserTabId) {
 }
 
 function refreshFromStorage() {
-    chrome.storage.session.get(['pendingSidePanelUrls'], (result) => {
-        let urls = result.pendingSidePanelUrls || [];
-        if (urls.length > 0) {
+    if (!currentBrowserTabId) return storageDrainChain;
+
+    storageDrainChain = storageDrainChain
+        .then(async () => {
+            const result = await chrome.storage.session.get(['pendingSidePanelUrls']);
+            const urls = Array.isArray(result.pendingSidePanelUrls) ? result.pendingSidePanelUrls : [];
+            if (urls.length === 0) return;
+
             const remaining = [];
+            let changed = false;
+
             urls.forEach(item => {
-                // If it's for the currently active tab, open it
                 if (item.tabId === currentBrowserTabId) {
-                    openTab(item.url, item.tabId);
+                    changed = true;
+                    if (!item.id || !processedRequestIds.has(item.id)) {
+                        if (item.id) processedRequestIds.add(item.id);
+                        openTab(item.url, item.tabId);
+                    }
                 } else {
                     remaining.push(item);
                 }
             });
-            // Update storage with remaining
-            chrome.storage.session.set({ pendingSidePanelUrls: remaining });
-        }
-    });
+
+            if (changed) {
+                await chrome.storage.session.set({ pendingSidePanelUrls: remaining });
+            }
+        })
+        .catch((err) => {
+            console.error("Could not drain pending side panel URLs:", err);
+        });
+
+    return storageDrainChain;
 }
 
 function openTab(url, browserTabId = currentBrowserTabId) {
@@ -204,10 +230,8 @@ function openTab(url, browserTabId = currentBrowserTabId) {
 function createIframe(tabObj) {
     const contentArea = document.getElementById('content-area');
     const emptyState = document.getElementById('empty-state');
-    if (emptyState && tabObj.id.includes(currentBrowserTabId)) { // Only hide if for current
-         emptyState.style.display = 'none';
-    } else if (emptyState && currentBrowserTabId && sessions[currentBrowserTabId]?.tabs.length > 0) {
-         emptyState.style.display = 'none';
+    if (emptyState && currentBrowserTabId && sessions[currentBrowserTabId]?.tabs.length > 0) {
+        emptyState.style.display = 'none';
     }
 
     // Container

@@ -1,12 +1,8 @@
 // This script runs in all frames (including cross-origin ones) via manifest.json "all_frames: true"
-// It allows the extension's side panel or main content script to trigger navigation
-// and intercepts external / new-tab links so they open in a new Overlink tab.
+// It allows the extension's side panel to trigger navigation
+// and intercepts external / new-tab links so they open in a new Offshoot tab.
 
 const EXTENSION_ORIGIN = `chrome-extension://${chrome.runtime.id}`;
-let isOverlayFrame = false;
-try {
-    isOverlayFrame = window !== window.top && window.name === 'overlink-overlay-frame';
-} catch (e) {}
 
 function isSidePanelFrame() {
     try {
@@ -18,12 +14,6 @@ function isSidePanelFrame() {
     } catch (e) {
         return false;
     }
-}
-
-function getOverlinkHostType() {
-    if (isSidePanelFrame()) return 'sidepanel';
-    if (isOverlayFrame) return 'overlay';
-    return null;
 }
 
 function resolveTargetUrl(rawUrl) {
@@ -57,27 +47,14 @@ function resolveTargetUrl(rawUrl) {
     return parsed;
 }
 
-function openInOverlinkTab(url) {
-    const hostType = getOverlinkHostType();
-    if (!hostType) return false;
+function openInOffshootTab(url) {
+    if (!isSidePanelFrame()) return false;
 
-    if (hostType === 'sidepanel') {
-        chrome.runtime.sendMessage({
-            action: 'openSidePanelTab',
-            linkUrl: url
-        }).catch(() => {});
-        return true;
-    }
-
-    if (hostType === 'overlay') {
-        window.top.postMessage({
-            action: 'overlink-open-tab',
-            url: url
-        }, '*');
-        return true;
-    }
-
-    return false;
+    chrome.runtime.sendMessage({
+        action: 'openSidePanelTab',
+        linkUrl: url
+    }).catch(() => {});
+    return true;
 }
 
 function handleLinkEvent(event, isAuxClick) {
@@ -85,7 +62,7 @@ function handleLinkEvent(event, isAuxClick) {
     if (isAuxClick && event.button !== 1) return;
     if (!isAuxClick && event.button !== 0) return;
 
-    if (!getOverlinkHostType()) return;
+    if (!isSidePanelFrame()) return;
 
     const target = event.target instanceof Element ? event.target : null;
     const link = target ? target.closest('a[href]') : null;
@@ -108,7 +85,7 @@ function handleLinkEvent(event, isAuxClick) {
 
     if (!opensNewTab && !isExternal) return;
 
-    if (openInOverlinkTab(resolved.href)) {
+    if (openInOffshootTab(resolved.href)) {
         event.preventDefault();
         event.stopPropagation();
         event.stopImmediatePropagation();
@@ -118,30 +95,26 @@ function handleLinkEvent(event, isAuxClick) {
 document.addEventListener('click', (e) => handleLinkEvent(e, false), true);
 document.addEventListener('auxclick', (e) => handleLinkEvent(e, true), true);
 
-document.addEventListener('overlink-window-open', (e) => {
-    if (!getOverlinkHostType()) return;
+document.addEventListener('offshoot-window-open', (e) => {
+    if (!isSidePanelFrame()) return;
     const rawUrl = e.detail && e.detail.url;
     if (!rawUrl) return;
 
     const resolved = resolveTargetUrl(rawUrl);
     if (!resolved) return;
 
-    if (openInOverlinkTab(resolved.href)) {
+    if (openInOffshootTab(resolved.href)) {
         e.preventDefault();
     }
 });
 
 window.addEventListener('message', (event) => {
-    if (event.data === 'overlink-back') {
+    if (event.data === 'offshoot-back') {
         history.back();
-    } else if (event.data === 'overlink-forward') {
+    } else if (event.data === 'offshoot-forward') {
         history.forward();
-    } else if (event.data && event.data.action === 'overlink-search') {
+    } else if (event.data && event.data.action === 'offshoot-search') {
         // window.find(aString, aCaseSensitive, aBackwards, aWrapAround, aWholeWord, aSearchInFrames, aShowDialog)
         window.find(event.data.query, false, event.data.backwards, true);
-    } else if (event.data && event.data.action === 'overlink-init-overlay-frame') {
-        if (window !== window.top) {
-            isOverlayFrame = true;
-        }
     }
 });

@@ -1,5 +1,5 @@
 // Runs in the MAIN world (all_frames: true) to intercept window.open() calls
-// inside Overlink frames and forward them to nav-helper.js in the isolated world.
+// inside Offshoot frames and forward them to nav-helper.js in the isolated world.
 (function () {
     if (window === window.top) return;
 
@@ -12,7 +12,7 @@
         }
 
         if (url) {
-            const event = new CustomEvent('overlink-window-open', {
+            const event = new CustomEvent('offshoot-window-open', {
                 detail: { url: String(url), target: target ? String(target) : '' },
                 cancelable: true
             });

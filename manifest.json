@@ -1,12 +1,11 @@
 {
     "manifest_version": 3,
-    "name": "Overlink",
+    "name": "Offshoot",
     "version": "1.0",
-    "description": "Open links in an elegant, in-page dialog without leaving your current tab.",
+    "description": "Open links and searches in Chrome's Side Panel with tab-isolated sessions.",
     "permissions": [
         "contextMenus",
         "activeTab",
-        "scripting",
         "declarativeNetRequest",
         "sidePanel",
         "storage"
@@ -23,17 +22,6 @@
         "128": "icon128.png"
     },
     "content_scripts": [
-        {
-            "matches": [
-                "<all_urls>"
-            ],
-            "js": [
-                "content.js"
-            ],
-            "css": [
-                "styles.css"
-            ]
-        },
         {
             "matches": [
                 "<all_urls>"

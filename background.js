@@ -1,24 +1,24 @@
+let pendingWriteChain = Promise.resolve();
+
+function createRequestId() {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+        return crypto.randomUUID();
+    }
+    return `req-${Date.now()}-${Math.floor(Math.random() * 1000000)}`;
+}
+
 chrome.runtime.onInstalled.addListener(() => {
-    const contexts = ["link", "image", "video"];
-    chrome.contextMenus.create({
-        id: "open-in-overlink-overlay",
-        title: "Open in Overlay", // Shortened title since it works for links, images, and videos
-        contexts: contexts
-    });
-    chrome.contextMenus.create({
-        id: "open-in-overlink-sidepanel",
-        title: "Open in Side Panel",
-        contexts: contexts
-    });
-    chrome.contextMenus.create({
-        id: "search-in-overlink-overlay",
-        title: "Search in Overlay",
-        contexts: ["selection"]
-    });
-    chrome.contextMenus.create({
-        id: "search-in-overlink-sidepanel",
-        title: "Search in Side Panel",
-        contexts: ["selection"]
+    chrome.contextMenus.removeAll(() => {
+        chrome.contextMenus.create({
+            id: "open-in-offshoot-sidepanel",
+            title: "Open in Offshoot",
+            contexts: ["link", "image", "video"]
+        });
+        chrome.contextMenus.create({
+            id: "search-in-offshoot-sidepanel",
+            title: "Search in Offshoot",
+            contexts: ["selection"]
+        });
     });
 });
 
@@ -27,65 +27,51 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
     let url = info.linkUrl || info.srcUrl;
 
     // Handle Search
-    if (info.menuItemId.startsWith("search-in-overlink")) {
+    if (info.menuItemId === "search-in-offshoot-sidepanel") {
         // Use Google search for the selected text
         url = `https://www.google.com/search?q=${encodeURIComponent(info.selectionText)}`;
     }
 
     if (!url) return;
 
-    // If 'tab' is undefined or has an ID of -1, it means the context menu was 
-    // triggered from within a non-tab context like the side panel itself. 
-    // We need to find the currently active browser tab.
+    // If 'tab' is undefined or has an ID of -1, the context menu was triggered
+    // from a non-tab context such as the side panel itself.
     if (!tab || tab.id === -1) {
         chrome.tabs.query({ active: true, lastFocusedWindow: true }, (tabs) => {
             if (tabs && tabs.length > 0) {
-                routeClick(info, tabs[0], url, true); // true = skip side panel open (already open)
+                openInSidePanel(tabs[0], url, true); // true = skip side panel open (already open)
             }
         });
     } else {
-        routeClick(info, tab, url, false);
+        openInSidePanel(tab, url, false);
     }
 });
 
-function routeClick(info, tab, url, skipSidePanelOpen) {
-    if (info.menuItemId.endsWith("-overlay")) {
-        // Open in Overlay
-        chrome.tabs.sendMessage(tab.id, {
-            action: "openOverlay",
-            linkUrl: url
-        }).catch(err => {
-            console.warn("Could not send message to tab. Injecting dynamically.", err);
+function enqueuePendingUrl(tabId, url) {
+    const entry = {
+        id: createRequestId(),
+        url: url,
+        tabId: tabId
+    };
 
-            chrome.scripting.insertCSS({
-                target: { tabId: tab.id },
-                files: ["styles.css"]
-            });
-            chrome.scripting.executeScript({
-                target: { tabId: tab.id },
-                files: ["content.js"]
-            }, () => {
-                setTimeout(() => {
-                    chrome.tabs.sendMessage(tab.id, {
-                        action: "openOverlay",
-                        linkUrl: url
-                    });
-                }, 100);
-            });
+    pendingWriteChain = pendingWriteChain
+        .then(async () => {
+            const result = await chrome.storage.session.get(['pendingSidePanelUrls']);
+            const urls = Array.isArray(result.pendingSidePanelUrls) ? result.pendingSidePanelUrls : [];
+            urls.push(entry);
+            await chrome.storage.session.set({ pendingSidePanelUrls: urls });
+        })
+        .catch((err) => {
+            console.error("Could not persist pending side panel URL:", err);
         });
-    } else if (info.menuItemId.endsWith("-sidepanel")) {
-        // Open in Side Panel
-        openInSidePanel(tab, url, skipSidePanelOpen);
-    }
-}
 
+    return pendingWriteChain;
+}
 
 function openInSidePanel(tab, url, skipOpen = false) {
     // 1. Enable and open side panel exclusively for this specific tab.
     // CRITICAL: chrome.sidePanel.open() MUST be called synchronously (do not await setOptions)
     // to satisfy Chrome's user gesture requirement.
-    // If triggered from inside the side panel, we skip this since it's already open,
-    // and we are likely in an async callback from chrome.tabs.query.
     if (!skipOpen) {
         chrome.sidePanel.setOptions({
             tabId: tab.id,
@@ -97,20 +83,7 @@ function openInSidePanel(tab, url, skipOpen = false) {
         });
     }
 
-    // 2. We need to tell the side panel to load the URL.
-    // Try to send a message immediately. If it succeeds, the side panel is already open and handled it.
-    chrome.runtime.sendMessage({
-        action: "openSidePanelTab",
-        linkUrl: url,
-        tabId: tab.id
-    }).catch(() => {
-        // If it fails, the sidePanel wasn't open yet.
-        // We store the pending URL in chrome.storage.session and have sidepanel.js read it on load.
-        chrome.storage.session.get(['pendingSidePanelUrls'], (result) => {
-            let urls = result.pendingSidePanelUrls || [];
-            urls.push({ url: url, tabId: tab.id });
-            chrome.storage.session.set({ pendingSidePanelUrls: urls });
-        });
-    });
+    // 2. Always persist the request first so a cold-starting side panel picks it up
+    // either on initial read or via chrome.storage.onChanged.
+    enqueuePendingUrl(tab.id, url);
 }
-
